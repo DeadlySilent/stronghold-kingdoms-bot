@@ -221,6 +221,68 @@ public class SHK {
 		return U.find(R.SCREEN, CONNECTION_ERROR) != null;
 	}
 
+	/**
+	 * Checks if the SHK window is still connected/responsive.
+	 * First checks for explicit connection error, then verifies the SHK window is open.
+	 *
+	 * @return true if connected, false if disconnected or error detected
+	 */
+	public static boolean isConnected() {
+		if (isConnectionError()) {
+			return false;
+		}
+		return isOpen();
+	}
+
+	/**
+	 * Attempts to reconnect after a dropped connection.
+	 * Closes any connection error dialog, clicks play to reconnect, and waits for the game to be ready.
+	 *
+	 * @return true if reconnection successful, false otherwise
+	 */
+	public static boolean reconnect() {
+		int attempts = 0;
+		final int maxAttempts = 3;
+
+		while (attempts < maxAttempts) {
+			try {
+				if (isConnected()) {
+					return true;
+				}
+
+				if (isConnectionError()) {
+					Consol.info("Connection error detected, attempting to close dialog...");
+					closeConnectionError();
+					Thread.sleep(2000);
+				}
+
+				if (!isOpen()) {
+					Consol.info("SHK window not open, attempting to reconnect...");
+					if (playWorld()) {
+						Consol.info("Play world initiated, waiting for SHK...");
+						waitForSHK();
+						if (isConnected()) {
+							Consol.info("Reconnection successful!");
+							return true;
+						}
+					}
+				}
+
+				attempts++;
+				Consol.info("Reconnection attempt " + attempts + " of " + maxAttempts + " failed, retrying...");
+				Thread.sleep(BotConfig.getConnectionRetryDelay());
+
+			} catch (InterruptedException e) {
+				Consol.error("Reconnection interrupted", e);
+				Thread.currentThread().interrupt();
+				return false;
+			}
+		}
+
+		Consol.error("Failed to reconnect after " + maxAttempts + " attempts");
+		return false;
+	}
+
 	public static boolean closeConnectionError() {
 		int i = 0;
 		do {
@@ -246,19 +308,60 @@ public class SHK {
 			try {
 				Match found = screen.wait(LOGIN_SHIELD, 10);
 				if (found == null) {
+					LOG.warn("Login shield not found on attempt " + i);
 					continue;
 				}
-				return screen.click(PLAY_BUTTON, 0) != 0;
+				boolean clicked = screen.click(PLAY_BUTTON, 0) != 0;
+				if (clicked) {
+					Thread.sleep(BotConfig.getScoutDelay());
+					if (isOpen()) {
+						LOG.info("Successfully clicked play and game is open");
+						return true;
+					}
+					LOG.warn("Clicked play but game not open after delay");
+				}
 			} catch (FindFailed e) {
-				throw new RuntimeException(e);
+				LOG.warn("FindFailed during playWorld attempt " + i, e);
+			} catch (InterruptedException e) {
+				LOG.warn("Interrupted during playWorld", e);
+				Thread.currentThread().interrupt();
+				return false;
 			}
-		} while (i++ < 5);
+		} while (i++ < BotConfig.getConnectionMaxRetries());
+		LOG.error("Failed to play world after max attempts");
 		return false;
 	}
 
 	public static boolean closeWindowAndCancel() {
 		// TODO
 		return false;
+	}
+
+	/**
+	 * Waits for the SHK window to be open.
+	 * Blocks until the SHK window is detected as open.
+	 */
+	public static void waitForSHK() {
+		int attempts = 0;
+		while (!isOpen()) {
+			attempts++;
+			Consol.info("Waiting for SHK window to be open (attempt " + attempts + ")");
+			if (attempts > 12) {
+				LOG.error("Timeout waiting for SHK window after 60 seconds");
+				throw new RuntimeException("Timeout waiting for SHK window");
+			}
+			if (isConnectionError()) {
+				LOG.warn("Connection error detected while waiting for SHK");
+				closeConnectionError();
+			}
+			try {
+				Thread.sleep(BotConfig.getWindowWaitTimeout());
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				throw new RuntimeException("Interrupted while waiting for SHK", e);
+			}
+		}
+		LOG.info("SHK window is now open");
 	}
 
 	public static void main(String[] args) throws Exception {
