@@ -30,7 +30,7 @@ public class Consol {
 		try {
 			tray.add(icon);
 		} catch (AWTException e) {
-			e.printStackTrace();
+			LOG.error("Failed to add system tray icon", e);
 		}
 	}
 
@@ -43,8 +43,9 @@ public class Consol {
 	}
 
 	public static void error(String message, Throwable e) {
-		e.printStackTrace();
+		LOG.error(message, e);
 		iconError(message);
+		Notifier.notifyError("SHK Bot Error", message);
 	}
 
 	public static void iconMessage(String message) {
